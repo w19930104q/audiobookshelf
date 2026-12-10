@@ -460,7 +460,21 @@ export default {
         })
         .catch((error) => {
           console.error('failed to batch update', error)
-          this.$toast.error(this.$strings.ToastFailedToUpdate)
+          const responseData = error.response?.data
+          if (responseData?.failures?.length) {
+            const visibleFailures = responseData.failures.slice(0, 5)
+            const failureSummary = visibleFailures
+              .map((failure) => {
+                const itemLabel = failure.title || failure.id || this.$strings.LabelUnknown
+                return `${itemLabel}: ${failure.reason}`
+              })
+              .join('\n')
+            const hiddenFailureCount = (responseData.failedCount || responseData.failures.length) - visibleFailures.length
+            const hiddenFailureMessage = hiddenFailureCount > 0 ? `\n${this.$getString('MessageAdditionalFailures', [hiddenFailureCount])}` : ''
+            this.$toast.error(`${this.$strings.MessageBatchUpdateFailures}\n${failureSummary}${hiddenFailureMessage}`, { timeout: 10000 })
+          } else {
+            this.$toast.error(this.$strings.ToastFailedToUpdate)
+          }
           this.isProcessing = false
         })
     },

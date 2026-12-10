@@ -367,8 +367,9 @@ class Book extends Model {
    * @param {Object} payload - old book object
    * @returns {Promise<boolean>}
    */
-  async updateFromRequest(payload) {
+  async updateFromRequest(payload, options = {}) {
     if (!payload) return false
+    const sequelizeOptions = options.transaction ? { transaction: options.transaction } : {}
 
     let hasUpdates = false
 
@@ -424,7 +425,7 @@ class Book extends Model {
 
     if (hasUpdates) {
       Logger.debug(`[Book] "${this.title}" changed keys:`, this.changed())
-      await this.save()
+      await this.save(sequelizeOptions)
     }
 
     return hasUpdates
@@ -435,11 +436,14 @@ class Book extends Model {
    *
    * @param {string[]} authors
    * @param {string} libraryId
-   * @returns {Promise<{authorsRemoved: import('./Author')[], authorsAdded: import('./Author')[]}>}
+   * @param {{ transaction?: import('sequelize').Transaction, suppressEvents?: boolean }} [options]
+   * @returns {Promise<{authorsRemoved: import('./Author')[], authorsAdded: import('./Author')[], authorsCreated: import('./Author')[], authorsChanged: import('./Author')[]}|null>}
    */
-  async updateAuthorsFromRequest(authors, libraryId) {
+  async updateAuthorsFromRequest(authors, libraryId, options = {}) {
     if (!Array.isArray(authors)) return null
     authors = parseNameString.dedupeNames(authors)
+    const sequelizeOptions = options.transaction ? { transaction: options.transaction } : {}
+    const suppressEvents = !!options.suppressEvents
 
     if (!this.authors) {
       throw new Error(`[Book] Cannot update authors because authors are not loaded for book ${this.id}`)
@@ -454,42 +458,57 @@ class Book extends Model {
     const authorsCleaned = authors.map((a) => a.toLowerCase()).filter((a) => a)
     const authorsRemoved = this.authors.filter((au) => !authorsCleaned.includes(au.name.toLowerCase()))
     const newAuthorNames = authors.filter((a) => !this.authors.some((au) => au.name.toLowerCase() === a.toLowerCase()))
+    const authorsCreated = []
+    const authorsChanged = []
 
     for (const author of authorsRemoved) {
-      await bookAuthorModel.removeByIds(author.id, this.id)
-      const numBooks = await bookAuthorModel.getCountForAuthor(author.id)
-      if (numBooks > 0) {
-        SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(numBooks))
-      }
+      await bookAuthorModel.removeByIds(author.id, this.id, sequelizeOptions)
       Logger.debug(`[Book] "${this.title}" Removed author "${author.name}"`)
       this.authors = this.authors.filter((au) => au.id !== author.id)
+      authorsChanged.push(author)
+    }
+    if (!suppressEvents && authorsRemoved.length) {
+      const removedAuthorCounts = await bookAuthorModel.getCountsForAuthors(
+        authorsRemoved.map((author) => author.id),
+        sequelizeOptions
+      )
+      for (const author of authorsRemoved) {
+        const numBooks = Number(removedAuthorCounts[author.id] || 0)
+        if (numBooks > 0) {
+          SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(numBooks))
+        }
+      }
     }
     const authorsAdded = []
     for (const authorName of newAuthorNames) {
-      const { author, created } = await authorModel.findOrCreateByNameAndLibrary(authorName, libraryId)
+      const { author, created } = await authorModel.findOrCreateByNameAndLibrary(authorName, libraryId, sequelizeOptions)
       // findOrCreate matches case-insensitively, so a second spelling can resolve to an author just linked
       if (this.authors.some((au) => au.id === author.id)) continue
       try {
-        await bookAuthorModel.create({ bookId: this.id, authorId: author.id })
+        await bookAuthorModel.create({ bookId: this.id, authorId: author.id }, sequelizeOptions)
       } catch (error) {
         if (error.name !== 'SequelizeUniqueConstraintError') throw error
         this.authors.push(author)
         continue
       }
       if (created) {
-        SocketAuthority.emitter('author_added', author.toOldJSON())
+        authorsCreated.push(author)
+        if (!suppressEvents) SocketAuthority.emitter('author_added', author.toOldJSON())
       } else {
-        const numBooks = await bookAuthorModel.getCountForAuthor(author.id)
-        SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(numBooks))
+        const numBooks = await bookAuthorModel.getCountForAuthor(author.id, sequelizeOptions)
+        if (!suppressEvents) SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(numBooks))
       }
       Logger.debug(`[Book] "${this.title}" Added author "${author.name}"`)
       this.authors.push(author)
       authorsAdded.push(author)
+      authorsChanged.push(author)
     }
 
     return {
       authorsRemoved,
-      authorsAdded
+      authorsAdded,
+      authorsCreated,
+      authorsChanged
     }
   }
 
@@ -499,10 +518,12 @@ class Book extends Model {
    *
    * @param {{ name: string, sequence: string }[]} seriesObjects
    * @param {string} libraryId
+   * @param {{ transaction?: import('sequelize').Transaction, suppressEvents?: boolean }} [options]
    * @returns {Promise<{seriesRemoved: import('./Series')[], seriesAdded: import('./Series')[], hasUpdates: boolean}>}
    */
-  async updateSeriesFromRequest(seriesObjects, libraryId) {
+  async updateSeriesFromRequest(seriesObjects, libraryId, options = {}) {
     if (!Array.isArray(seriesObjects) || seriesObjects.some((se) => !se.name || typeof se.name !== 'string')) return null
+    const sequelizeOptions = options.transaction ? { transaction: options.transaction } : {}
 
     if (!this.series) {
       throw new Error(`[Book] Cannot update series because series are not loaded for book ${this.id}`)
@@ -525,24 +546,27 @@ class Book extends Model {
       if (existingSeries) {
         if (existingSeries.bookSeries.sequence !== seriesObjSequence) {
           existingSeries.bookSeries.sequence = seriesObjSequence
-          await existingSeries.bookSeries.save()
+          await existingSeries.bookSeries.save(sequelizeOptions)
           hasUpdates = true
           Logger.debug(`[Book] "${this.title}" Updated series "${existingSeries.name}" sequence ${seriesObjSequence}`)
         }
       } else {
-        const series = await seriesModel.findOrCreateByNameAndLibrary(seriesObj.name, libraryId)
+        const series = await seriesModel.findOrCreateByNameAndLibrary(seriesObj.name, libraryId, sequelizeOptions)
         try {
-          series.bookSeries = await bookSeriesModel.create({ bookId: this.id, seriesId: series.id, sequence: seriesObjSequence })
+          series.bookSeries = await bookSeriesModel.create({ bookId: this.id, seriesId: series.id, sequence: seriesObjSequence }, sequelizeOptions)
           seriesAdded.push(series)
           hasUpdates = true
           Logger.debug(`[Book] "${this.title}" Added series "${series.name}"`)
         } catch (error) {
           if (error.name !== 'SequelizeUniqueConstraintError') throw error
-          series.bookSeries = await bookSeriesModel.findOne({ where: { bookId: this.id, seriesId: series.id } })
+          series.bookSeries = await bookSeriesModel.findOne({
+            where: { bookId: this.id, seriesId: series.id },
+            ...sequelizeOptions
+          })
           if (!series.bookSeries) throw error
           if (series.bookSeries.sequence !== seriesObjSequence) {
             series.bookSeries.sequence = seriesObjSequence
-            await series.bookSeries.save()
+            await series.bookSeries.save(sequelizeOptions)
             hasUpdates = true
             Logger.debug(`[Book] "${this.title}" Updated series "${series.name}" sequence ${seriesObjSequence}`)
           }
@@ -552,7 +576,7 @@ class Book extends Model {
     }
 
     for (const series of seriesRemoved) {
-      await bookSeriesModel.removeByIds(series.id, this.id)
+      await bookSeriesModel.removeByIds(series.id, this.id, sequelizeOptions)
       this.series = this.series.filter((se) => se.id !== series.id)
       Logger.debug(`[Book] "${this.title}" Removed series ${series.id}`)
       hasUpdates = true

@@ -53,14 +53,15 @@ class Author extends Model {
    * @param {string} libraryId
    * @returns {Promise<Author>}
    */
-  static async getByNameAndLibrary(authorName, libraryId) {
+  static async getByNameAndLibrary(authorName, libraryId, options = {}) {
     return this.findOne({
       where: [
         where(fn('lower', col('name')), authorName.toLowerCase()),
         {
           libraryId
         }
-      ]
+      ],
+      ...options
     })
   }
 
@@ -114,14 +115,14 @@ class Author extends Model {
    * @param {string} libraryId
    * @returns {Promise<{ author: Author, created: boolean }>}
    */
-  static async findOrCreateByNameAndLibrary(name, libraryId) {
-    const author = await this.getByNameAndLibrary(name, libraryId)
+  static async findOrCreateByNameAndLibrary(name, libraryId, options = {}) {
+    const author = await this.getByNameAndLibrary(name, libraryId, options)
     if (author) return { author, created: false }
     const newAuthor = await this.create({
       name,
       lastFirst: this.getLastFirst(name),
       libraryId
-    })
+    }, options)
     return { author: newAuthor, created: true }
   }
 

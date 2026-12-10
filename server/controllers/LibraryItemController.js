@@ -621,6 +621,9 @@ class LibraryItemController {
 
   /**
    * POST: /api/items/batch/update
+   * Updates all selected library items in one database transaction.
+   * Metadata files are written after the transaction commits; a metadata-file
+   * failure is returned per item without rolling back the committed database update.
    *
    * @this {import('../routers/ApiRouter')}
    *
@@ -636,14 +639,34 @@ class LibraryItemController {
     const updatePayloads = req.body
     if (!Array.isArray(updatePayloads) || !updatePayloads.length) {
       Logger.error(`[LibraryItemController] Batch update failed. Invalid payload`)
-      return res.sendStatus(400)
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid request body',
+        failures: [
+          {
+            id: null,
+            reason: 'Request body must be a non-empty array'
+          }
+        ]
+      })
     }
 
     // Ensure that each update payload has a unique library item id
     const libraryItemIds = [...new Set(updatePayloads.map((up) => up?.id).filter((id) => id))]
     if (!libraryItemIds.length || libraryItemIds.length !== updatePayloads.length) {
       Logger.error(`[LibraryItemController] Batch update failed. Each update payload must have a unique library item id`)
-      return res.sendStatus(400)
+      const seenIds = new Set()
+      const invalidIds = new Set()
+      for (const updatePayload of updatePayloads) {
+        const id = updatePayload?.id
+        if (!id || seenIds.has(id)) invalidIds.add(id || null)
+        if (id) seenIds.add(id)
+      }
+      return res.status(400).json({
+        success: false,
+        error: 'Each update payload must have a unique library item id',
+        failures: [...invalidIds].map((id) => ({ id, reason: 'Missing or duplicate library item id' }))
+      })
     }
 
     // Get all library items to update
@@ -652,7 +675,12 @@ class LibraryItemController {
     })
     if (updatePayloads.length !== libraryItems.length) {
       Logger.error(`[LibraryItemController] Batch update failed. Not all library items found`)
-      return res.sendStatus(404)
+      const foundIds = new Set(libraryItems.map((li) => li.id))
+      return res.status(404).json({
+        success: false,
+        error: 'Not all library items found',
+        failures: libraryItemIds.filter((id) => !foundIds.has(id)).map((id) => ({ id, reason: 'Library item not found' }))
+      })
     }
 
     // Ensure user has permission to update these library items
@@ -660,74 +688,222 @@ class LibraryItemController {
       return
     }
 
-    let itemsUpdated = 0
+    const malformedPayloads = updatePayloads
+      .filter((updatePayload) => !updatePayload.mediaPayload || typeof updatePayload.mediaPayload !== 'object' || Array.isArray(updatePayload.mediaPayload))
+      .map((updatePayload) => ({
+        id: updatePayload.id,
+        reason: 'mediaPayload must be an object'
+      }))
+    if (malformedPayloads.length) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid batch update payload',
+        failures: malformedPayloads
+      })
+    }
 
+    const invalidSchedules = []
+    for (const updatePayload of updatePayloads) {
+      const libraryItem = libraryItems.find((li) => li.id === updatePayload.id)
+      const mediaPayload = updatePayload.mediaPayload
+      if (libraryItem.isPodcast && mediaPayload.autoDownloadSchedule && !cron.validate(mediaPayload.autoDownloadSchedule)) {
+        invalidSchedules.push({
+          id: libraryItem.id,
+          title: libraryItem.media.title,
+          reason: `Invalid auto download schedule cron expression "${mediaPayload.autoDownloadSchedule}"`
+        })
+      }
+    }
+    if (invalidSchedules.length) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid batch update payload',
+        failures: invalidSchedules
+      })
+    }
+
+    /** @type {import('../models/LibraryItem')[]} */
+    const updatedItems = []
+    const itemsWithCronUpdates = []
     const seriesIdsRemoved = []
     const authorIdsRemoved = []
+    const seriesAdded = new Map()
+    const authorsCreated = new Map()
+    const authorsChanged = new Map()
+    const authorsRemoved = new Map()
 
-    for (const updatePayload of updatePayloads) {
-      const mediaPayload = updatePayload.mediaPayload
-      const libraryItem = libraryItems.find((li) => li.id === updatePayload.id)
+    let removedSeries = []
+    let removedAuthors = []
 
-      if (libraryItem.isPodcast && mediaPayload.autoDownloadSchedule && !cron.validate(mediaPayload.autoDownloadSchedule)) {
-        Logger.warn(`[LibraryItemController] Invalid auto download schedule cron expression "${mediaPayload.autoDownloadSchedule}" for library item "${libraryItem.media.title}" - skipping update`)
-        continue
+    try {
+      await Database.sequelize.transaction(async (transaction) => {
+        const transactionOptions = { transaction, suppressEvents: true }
+        for (const updatePayload of updatePayloads) {
+          const mediaPayload = updatePayload.mediaPayload
+          const libraryItem = libraryItems.find((li) => li.id === updatePayload.id)
+          const wasPodcastAutoDownloadUpdated =
+            libraryItem.isPodcast &&
+            ((mediaPayload.autoDownloadEpisodes !== undefined && libraryItem.media.autoDownloadEpisodes !== mediaPayload.autoDownloadEpisodes) ||
+              (mediaPayload.autoDownloadSchedule !== undefined && libraryItem.media.autoDownloadSchedule !== mediaPayload.autoDownloadSchedule))
+
+          let hasUpdates = await libraryItem.media.updateFromRequest(mediaPayload, transactionOptions)
+
+          if (libraryItem.isBook && Array.isArray(mediaPayload.metadata?.series)) {
+            const seriesUpdateData = await libraryItem.media.updateSeriesFromRequest(mediaPayload.metadata.series, libraryItem.libraryId, transactionOptions)
+            if (seriesUpdateData?.seriesRemoved.length) {
+              seriesIdsRemoved.push(...seriesUpdateData.seriesRemoved.map((se) => se.id))
+            }
+            for (const series of seriesUpdateData?.seriesAdded || []) {
+              seriesAdded.set(series.id, series)
+            }
+            if (seriesUpdateData?.hasUpdates) {
+              hasUpdates = true
+            }
+          }
+
+          if (libraryItem.isBook && Array.isArray(mediaPayload.metadata?.authors)) {
+            const authorNames = mediaPayload.metadata.authors.map((au) => (typeof au.name === 'string' ? au.name.trim() : null)).filter((au) => au)
+            const authorUpdateData = await libraryItem.media.updateAuthorsFromRequest(authorNames, libraryItem.libraryId, transactionOptions)
+            if (authorUpdateData?.authorsRemoved.length) {
+              for (const author of authorUpdateData.authorsRemoved) {
+                authorsRemoved.set(author.id, author)
+              }
+              authorIdsRemoved.push(...authorUpdateData.authorsRemoved.map((au) => au.id))
+              hasUpdates = true
+            }
+            for (const author of authorUpdateData?.authorsCreated || []) {
+              authorsCreated.set(author.id, author)
+            }
+            for (const author of authorUpdateData?.authorsChanged || []) {
+              authorsChanged.set(author.id, author)
+            }
+            if (authorUpdateData?.authorsAdded.length) {
+              hasUpdates = true
+            }
+          }
+
+          if (hasUpdates) {
+            libraryItem.changed('updatedAt', true)
+            await libraryItem.save({ transaction })
+            updatedItems.push(libraryItem)
+            if (wasPodcastAutoDownloadUpdated) {
+              itemsWithCronUpdates.push(libraryItem)
+            }
+          }
+        }
+
+        if (seriesIdsRemoved.length) {
+          removedSeries = (await this.checkRemoveEmptySeries([...new Set(seriesIdsRemoved)], transaction)) || []
+        }
+        if (authorIdsRemoved.length) {
+          removedAuthors = (await this.checkRemoveAuthorsWithNoBooks([...new Set(authorIdsRemoved)], transaction)) || []
+        }
+      })
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Batch update failed and rolled back all database changes`, error)
+      await Promise.all(
+        libraryItems.map(async (libraryItem) => {
+          try {
+            await libraryItem.reload()
+            await libraryItem.media.reload()
+            libraryItem.media.authors = libraryItem.media.authors || []
+            libraryItem.media.series = libraryItem.media.series || []
+          } catch (reloadError) {
+            Logger.error(`[LibraryItemController] Failed to reload library item "${libraryItem.id}" after rollback`, reloadError)
+          }
+        })
+      )
+      return res.status(500).json({
+        success: false,
+        error: 'Batch update failed; no database changes were saved',
+        failures: updatePayloads.map((updatePayload) => {
+          const libraryItem = libraryItems.find((item) => item.id === updatePayload.id)
+          return {
+            id: updatePayload.id,
+            title: libraryItem?.media?.title,
+            reason: error.message
+          }
+        })
+      })
+    }
+
+    for (const series of seriesAdded.values()) {
+      Database.addSeriesToFilterData(series.libraryId, series.name, series.id)
+    }
+    for (const author of authorsCreated.values()) {
+      Database.addAuthorToFilterData(author.libraryId, author.name, author.id)
+      SocketAuthority.emitter('author_added', author.toOldJSON())
+    }
+    const existingChangedAuthorIds = [...authorsChanged.keys()].filter((authorId) => !authorsCreated.has(authorId))
+    if (existingChangedAuthorIds.length) {
+      const authorCounts = await Database.bookAuthorModel.getCountsForAuthors(existingChangedAuthorIds)
+      for (const authorId of existingChangedAuthorIds) {
+        const author = authorsChanged.get(authorId)
+        SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(Number(authorCounts[authorId] || 0)))
       }
-
-      let hasUpdates = await libraryItem.media.updateFromRequest(mediaPayload)
-
-      if (libraryItem.isBook && Array.isArray(mediaPayload.metadata?.series)) {
-        const seriesUpdateData = await libraryItem.media.updateSeriesFromRequest(mediaPayload.metadata.series, libraryItem.libraryId)
-        if (seriesUpdateData?.seriesRemoved.length) {
-          seriesIdsRemoved.push(...seriesUpdateData.seriesRemoved.map((se) => se.id))
-        }
-        if (seriesUpdateData?.seriesAdded.length) {
-          seriesUpdateData.seriesAdded.forEach((se) => {
-            Database.addSeriesToFilterData(libraryItem.libraryId, se.name, se.id)
-          })
-        }
-        if (seriesUpdateData?.hasUpdates) {
-          hasUpdates = true
-        }
-      }
-
-      if (libraryItem.isBook && Array.isArray(mediaPayload.metadata?.authors)) {
-        const authorNames = mediaPayload.metadata.authors.map((au) => (typeof au.name === 'string' ? au.name.trim() : null)).filter((au) => au)
-        const authorUpdateData = await libraryItem.media.updateAuthorsFromRequest(authorNames, libraryItem.libraryId)
-        if (authorUpdateData?.authorsRemoved.length) {
-          authorIdsRemoved.push(...authorUpdateData.authorsRemoved.map((au) => au.id))
-          hasUpdates = true
-        }
-        if (authorUpdateData?.authorsAdded.length) {
-          authorUpdateData.authorsAdded.forEach((au) => {
-            Database.addAuthorToFilterData(libraryItem.libraryId, au.name, au.id)
-          })
-          hasUpdates = true
-        }
-      }
-
-      if (hasUpdates) {
-        libraryItem.changed('updatedAt', true)
-        await libraryItem.save()
-
-        await libraryItem.saveMetadataFile()
-
-        Logger.debug(`[LibraryItemController] Updated library item media "${libraryItem.media.title}"`)
-        SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
-        itemsUpdated++
+    }
+    for (const author of authorsRemoved.values()) {
+      if (removedAuthors.some((removedAuthor) => removedAuthor.id === author.id)) continue
+      SocketAuthority.emitter('author_updated', author.toOldJSONExpanded(0))
+    }
+    for (const { id, name, libraryId } of removedSeries) {
+      Logger.info(`[ApiRouter] Series "${name}" is now empty. Removing series`)
+      Database.removeSeriesFromFilterData(libraryId, id)
+      SocketAuthority.emitter('series_removed', { id, libraryId })
+    }
+    for (const { id, libraryId, name } of removedAuthors) {
+      Logger.info(`[ApiRouter] Removed author "${name}" with no books`)
+      Database.removeAuthorFromFilterData(libraryId, id)
+      SocketAuthority.emitter('author_removed', { id, libraryId })
+    }
+    if (removedSeries.length) {
+      try {
+        await RssFeedManager.closeFeedsForEntityIds(removedSeries.map((se) => se.id))
+      } catch (error) {
+        Logger.error(`[LibraryItemController] Failed to close RSS feeds for removed series`, error)
       }
     }
 
-    if (seriesIdsRemoved.length) {
-      await this.checkRemoveEmptySeries(seriesIdsRemoved)
+    for (const libraryItem of itemsWithCronUpdates) {
+      if (this.cronManager) {
+        this.cronManager.checkUpdatePodcastCron(libraryItem)
+      }
     }
-    if (authorIdsRemoved.length) {
-      await this.checkRemoveAuthorsWithNoBooks(authorIdsRemoved)
+
+    const metadataFailures = []
+    const metadataResults = await Promise.all(
+      updatedItems.map(async (libraryItem) => {
+        try {
+          const result = await libraryItem.saveMetadataFile({ throwOnError: true })
+          return { libraryItem, result }
+        } catch (error) {
+          metadataFailures.push({
+            id: libraryItem.id,
+            title: libraryItem.media.title,
+            reason: `Failed to save metadata file: ${error.message}`
+          })
+          return { libraryItem, result: null }
+        }
+      })
+    )
+
+    for (const { libraryItem } of metadataResults) {
+      Logger.debug(`[LibraryItemController] Updated library item media "${libraryItem.media.title}"`)
+      SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
+    }
+
+    if (metadataFailures.length) {
+      return res.status(207).json({
+        success: false,
+        updates: updatedItems.length,
+        failures: metadataFailures,
+        failedCount: metadataFailures.length
+      })
     }
 
     res.json({
       success: true,
-      updates: itemsUpdated
+      updates: updatedItems.length
     })
   }
 

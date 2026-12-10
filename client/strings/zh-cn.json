@@ -827,6 +827,8 @@
   "MessageInvalidAsin": "无效的 ASIN",
   "MessageItemsSelected": "已选定 {0} 个项目",
   "MessageItemsUpdated": "已更新 {0} 个项目",
+  "MessageBatchUpdateFailures": "以下项目的批量保存失败：",
+  "MessageAdditionalFailures": "以及另外 {0} 项",
   "MessageJoinUsOn": "加入我们的",
   "MessageLoading": "正在加载…",
   "MessageLoadingFolders": "加载文件夹…",

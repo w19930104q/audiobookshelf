@@ -631,7 +631,7 @@ class LibraryItem extends Model {
    *
    * @returns {Promise}
    */
-  async saveMetadataFile() {
+  async saveMetadataFile(options = {}) {
     let metadataPath = Path.join(global.MetadataPath, 'items', this.id)
     let storeMetadataWithItem = global.ServerSettings.storeMetadataWithItem
     if (storeMetadataWithItem && !this.isFile) {
@@ -729,6 +729,7 @@ class LibraryItem extends Model {
       })
       .catch((error) => {
         Logger.error(`Failed to save json file at "${metadataFilePath}"`, error)
+        if (options.throwOnError) throw error
         return null
       })
   }

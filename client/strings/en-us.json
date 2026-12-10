@@ -827,6 +827,8 @@
   "MessageInvalidAsin": "Invalid ASIN",
   "MessageItemsSelected": "{0} items selected",
   "MessageItemsUpdated": "{0} items updated",
+  "MessageBatchUpdateFailures": "Batch update failed for the following items:",
+  "MessageAdditionalFailures": "and {0} more",
   "MessageJoinUsOn": "Join us on",
   "MessageLoading": "Loading...",
   "MessageLoadingFolders": "Loading folders...",

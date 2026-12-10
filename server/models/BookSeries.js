@@ -16,12 +16,13 @@ class BookSeries extends Model {
     this.createdAt
   }
 
-  static removeByIds(seriesId = null, bookId = null) {
+  static removeByIds(seriesId = null, bookId = null, options = {}) {
     const where = {}
     if (seriesId) where.seriesId = seriesId
     if (bookId) where.bookId = bookId
     return this.destroy({
-      where
+      where,
+      ...options
     })
   }
 

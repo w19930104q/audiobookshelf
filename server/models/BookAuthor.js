@@ -14,12 +14,13 @@ class BookAuthor extends Model {
     this.createdAt
   }
 
-  static removeByIds(authorId = null, bookId = null) {
+  static removeByIds(authorId = null, bookId = null, options = {}) {
     const where = {}
     if (authorId) where.authorId = authorId
     if (bookId) where.bookId = bookId
     return this.destroy({
-      where
+      where,
+      ...options
     })
   }
 
@@ -29,11 +30,12 @@ class BookAuthor extends Model {
    * @param {string} authorId
    * @returns {Promise<number>}
    */
-  static getCountForAuthor(authorId) {
+  static getCountForAuthor(authorId, options = {}) {
     return this.count({
       where: {
         authorId
-      }
+      },
+      ...options
     })
   }
 
@@ -43,7 +45,7 @@ class BookAuthor extends Model {
    * @param {string[]} authorIds
    * @returns {Promise<Record<string, number>>}
    */
-  static async getCountsForAuthors(authorIds) {
+  static async getCountsForAuthors(authorIds, options = {}) {
     if (!authorIds.length) return {}
 
     const rows = await this.findAll({
@@ -52,7 +54,8 @@ class BookAuthor extends Model {
         authorId: authorIds
       },
       group: ['authorId'],
-      raw: true
+      raw: true,
+      ...options
     })
 
     /** @type {Record<string, number>} */

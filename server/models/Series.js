@@ -43,14 +43,15 @@ class Series extends Model {
    * @param {string} libraryId
    * @returns {Promise<Series>}
    */
-  static async getByNameAndLibrary(seriesName, libraryId) {
+  static async getByNameAndLibrary(seriesName, libraryId, options = {}) {
     return this.findOne({
       where: [
         where(fn('lower', col('name')), seriesName.toLowerCase()),
         {
           libraryId
         }
-      ]
+      ],
+      ...options
     })
   }
 
@@ -72,20 +73,21 @@ class Series extends Model {
    * @param {string} libraryId
    * @returns {Promise<Series>}
    */
-  static async findOrCreateByNameAndLibrary(seriesName, libraryId) {
-    const series = await this.getByNameAndLibrary(seriesName, libraryId)
+  static async findOrCreateByNameAndLibrary(seriesName, libraryId, options = {}) {
+    const series = await this.getByNameAndLibrary(seriesName, libraryId, options)
     if (series) return series
     try {
       return await this.create({
         name: seriesName,
         nameIgnorePrefix: getTitleIgnorePrefix(seriesName),
         libraryId
-      })
+      }, options)
     } catch (error) {
       if (error.name !== 'SequelizeUniqueConstraintError') throw error
       // The unique index is on the exact name. lower() can miss that row.
       const existingSeries = await this.findOne({
-        where: { name: seriesName, libraryId }
+        where: { name: seriesName, libraryId },
+        ...options
       })
       if (!existingSeries) throw error
       return existingSeries

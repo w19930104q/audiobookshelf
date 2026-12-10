@@ -415,11 +415,13 @@ class ApiRouter {
    * After deleting book(s), remove empty series
    *
    * @param {string[]} seriesIds
+   * @param {import('sequelize').Transaction} [externalTransaction]
+   * @returns {Promise<{id: string, name: string, libraryId: string}[]|undefined>}
    */
-  async checkRemoveEmptySeries(seriesIds) {
+  async checkRemoveEmptySeries(seriesIds, externalTransaction = null) {
     if (!seriesIds?.length) return
 
-    const transaction = await Database.sequelize.transaction()
+    const transaction = externalTransaction || (await Database.sequelize.transaction())
     try {
       const seriesToRemove = (
         await Database.seriesModel.findAll({
@@ -448,22 +450,27 @@ class ApiRouter {
         })
       }
 
-      await transaction.commit()
+      if (!externalTransaction) await transaction.commit()
 
-      seriesToRemove.forEach(({ id, name, libraryId }) => {
-        Logger.info(`[ApiRouter] Series "${name}" is now empty. Removing series`)
+      if (!externalTransaction) {
+        seriesToRemove.forEach(({ id, name, libraryId }) => {
+          Logger.info(`[ApiRouter] Series "${name}" is now empty. Removing series`)
 
-        // Remove series from library filter data
-        Database.removeSeriesFromFilterData(libraryId, id)
-        SocketAuthority.emitter('series_removed', { id: id, libraryId: libraryId })
-      })
-      // Close rss feeds - remove from db and emit socket event
-      if (seriesToRemove.length) {
-        await RssFeedManager.closeFeedsForEntityIds(seriesToRemove.map((s) => s.id))
+          // Remove series from library filter data
+          Database.removeSeriesFromFilterData(libraryId, id)
+          SocketAuthority.emitter('series_removed', { id: id, libraryId: libraryId })
+        })
+        // Close rss feeds - remove from db and emit socket event
+        if (seriesToRemove.length) {
+          await RssFeedManager.closeFeedsForEntityIds(seriesToRemove.map((s) => s.id))
+        }
       }
+
+      return seriesToRemove
     } catch (error) {
-      await transaction.rollback()
+      if (!externalTransaction) await transaction.rollback()
       Logger.error(`[ApiRouter] Error removing empty series: ${error.message}`)
+      if (externalTransaction) throw error
     }
   }
 
@@ -472,12 +479,13 @@ class ApiRouter {
    * Note: Other implementation is in BookScanner.checkAuthorsRemovedFromBooks (can be merged)
    *
    * @param {string[]} authorIds
-   * @returns {Promise<void>}
+   * @param {import('sequelize').Transaction} [externalTransaction]
+   * @returns {Promise<{id: string, name: string, libraryId: string}[]|undefined>}
    */
-  async checkRemoveAuthorsWithNoBooks(authorIds) {
+  async checkRemoveAuthorsWithNoBooks(authorIds, externalTransaction = null) {
     if (!authorIds?.length) return
 
-    const transaction = await Database.sequelize.transaction()
+    const transaction = externalTransaction || (await Database.sequelize.transaction())
     try {
       // Select authors with locking to prevent concurrent updates
       const bookAuthorsToRemove = (
@@ -512,18 +520,23 @@ class ApiRouter {
         })
       }
 
-      await transaction.commit()
+      if (!externalTransaction) await transaction.commit()
 
       // Remove all book authors after completing remove from database
-      bookAuthorsToRemove.forEach(({ id, name, libraryId }) => {
-        Database.removeAuthorFromFilterData(libraryId, id)
-        // TODO: Clients were expecting full author in payload but its unnecessary
-        SocketAuthority.emitter('author_removed', { id, libraryId })
-        Logger.info(`[ApiRouter] Removed author "${name}" with no books`)
-      })
+      if (!externalTransaction) {
+        bookAuthorsToRemove.forEach(({ id, name, libraryId }) => {
+          Database.removeAuthorFromFilterData(libraryId, id)
+          // TODO: Clients were expecting full author in payload but its unnecessary
+          SocketAuthority.emitter('author_removed', { id, libraryId })
+          Logger.info(`[ApiRouter] Removed author "${name}" with no books`)
+        })
+      }
+
+      return bookAuthorsToRemove
     } catch (error) {
-      await transaction.rollback()
+      if (!externalTransaction) await transaction.rollback()
       Logger.error(`[ApiRouter] Error removing authors: ${error.message}`)
+      if (externalTransaction) throw error
     }
   }
 

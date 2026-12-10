@@ -208,8 +208,9 @@ class Podcast extends Model {
    * @param {Object} payload - Old podcast object
    * @returns {Promise<boolean>}
    */
-  async updateFromRequest(payload) {
+  async updateFromRequest(payload, options = {}) {
     if (!payload) return false
+    const sequelizeOptions = options.transaction ? { transaction: options.transaction } : {}
 
     let hasUpdates = false
 
@@ -293,7 +294,7 @@ class Podcast extends Model {
 
     if (hasUpdates) {
       Logger.debug(`[Podcast] changed keys:`, this.changed())
-      await this.save()
+      await this.save(sequelizeOptions)
     }
 
     return hasUpdates

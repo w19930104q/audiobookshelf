@@ -3,6 +3,8 @@ const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 const htmlSanitizer = require('../utils/htmlSanitizer')
+const SmartPlaylistManager = require('../managers/SmartPlaylistManager')
+const { SmartPlaylistRuleError } = require('../utils/smartPlaylists/ruleEngine')
 
 /**
  * @typedef RequestUserObject
@@ -41,6 +43,22 @@ class PlaylistController {
       Logger.warn(`[PlaylistController] User "${req.user.username}" attempted to create playlist in inaccessible library ${reqBody.libraryId}`)
       return res.sendStatus(403)
     }
+
+    const smartConfigInput = reqBody.smartConfig ?? reqBody.smart
+    /** @type {object|null} */
+    let smartConfig = null
+    if (smartConfigInput !== undefined && smartConfigInput !== null) {
+      if (reqBody.items?.length) {
+        return res.status(400).send('Smart playlists are generated from rules and cannot include manual items')
+      }
+      try {
+        smartConfig = SmartPlaylistManager.normalizeConfig(smartConfigInput)
+      } catch (error) {
+        const message = error instanceof SmartPlaylistRuleError ? error.message : 'Invalid smart playlist configuration'
+        return res.status(400).send(message)
+      }
+    }
+
     const items = reqBody.items || []
     const isPodcast = items.some((i) => i.episodeId)
     const libraryItemIds = new Set()
@@ -91,7 +109,9 @@ class PlaylistController {
           libraryId: reqBody.libraryId,
           userId: req.user.id,
           name: nameCleaned,
-          description: reqBody.description || null
+          description: reqBody.description || null,
+          smartConfig,
+          smartStatus: smartConfig ? 'pending' : null
         },
         { transaction }
       )
@@ -112,13 +132,22 @@ class PlaylistController {
 
       await transaction.commit()
 
+      if (smartConfig) {
+        await SmartPlaylistManager.recomputePlaylist(newPlaylist.id, { emit: false })
+        await newPlaylist.reload()
+      }
+
       newPlaylist.playlistMediaItems = await newPlaylist.getMediaItemsExpandedWithLibraryItem()
 
       const jsonExpanded = newPlaylist.toOldJSONExpanded()
       SocketAuthority.clientEmitter(newPlaylist.userId, 'playlist_added', jsonExpanded)
       res.json(jsonExpanded)
     } catch (error) {
-      await transaction.rollback()
+      if (transaction.finished !== 'commit' && transaction.finished !== 'rollback') {
+        await transaction.rollback().catch((rollbackError) => {
+          Logger.error('[PlaylistController] Failed to rollback playlist create transaction', rollbackError)
+        })
+      }
       Logger.error('[PlaylistController] create:', error)
       res.status(500).send('Failed to create playlist')
     }
@@ -180,6 +209,24 @@ class PlaylistController {
       return res.status(400).send('Invalid playlist items')
     }
 
+    const smartConfigInput = reqBody.smartConfig ?? reqBody.smart
+    /** @type {object|undefined} */
+    let nextSmartConfig
+    if (smartConfigInput !== undefined) {
+      if (smartConfigInput === null) {
+        return res.status(400).send('Smart playlist configuration cannot be removed through this endpoint')
+      }
+      try {
+        nextSmartConfig = SmartPlaylistManager.normalizeConfig(smartConfigInput)
+      } catch (error) {
+        const message = error instanceof SmartPlaylistRuleError ? error.message : 'Invalid smart playlist configuration'
+        return res.status(400).send(message)
+      }
+    }
+    if ((req.playlist.smartConfig || nextSmartConfig) && reqBody.items) {
+      return res.status(400).send('Smart playlists are maintained automatically and cannot be reordered manually')
+    }
+
     const playlistUpdatePayload = {}
 
     const nameCleaned = htmlSanitizer.stripAllTags(reqBody.name)
@@ -187,6 +234,7 @@ class PlaylistController {
       playlistUpdatePayload.name = nameCleaned
     }
     if (reqBody.description) playlistUpdatePayload.description = reqBody.description
+    if (nextSmartConfig) playlistUpdatePayload.smartConfig = nextSmartConfig
 
     // Update name and description
     let wasUpdated = false
@@ -246,10 +294,21 @@ class PlaylistController {
       }
     }
 
+    let smartRecomputeResult = null
+    if (req.playlist.smartConfig) {
+      try {
+        smartRecomputeResult = await SmartPlaylistManager.recomputePlaylist(req.playlist.id, { emit: false })
+        await req.playlist.reload()
+      } catch (error) {
+        Logger.error(`[PlaylistController] Failed to recompute playlist ${req.playlist.id} after update`, error)
+        return res.status(500).send('Failed to recompute smart playlist')
+      }
+    }
+
     req.playlist.playlistMediaItems = await req.playlist.getMediaItemsExpandedWithLibraryItem()
 
     const jsonExpanded = req.playlist.toOldJSONExpanded()
-    if (wasUpdated) {
+    if (wasUpdated || smartRecomputeResult?.changed) {
       SocketAuthority.clientEmitter(req.playlist.userId, 'playlist_updated', jsonExpanded)
     }
     res.json(jsonExpanded)
@@ -282,6 +341,10 @@ class PlaylistController {
    */
   async addItem(req, res) {
     const itemToAdd = req.body || {}
+
+    if (req.playlist.smartConfig) {
+      return res.status(400).send('Smart playlists are maintained automatically')
+    }
 
     if (!itemToAdd.libraryItemId) {
       return res.status(400).send('Request body has no libraryItemId')
@@ -347,6 +410,10 @@ class PlaylistController {
   async removeItem(req, res) {
     req.playlist.playlistMediaItems = await req.playlist.getMediaItemsExpandedWithLibraryItem()
 
+    if (req.playlist.smartConfig) {
+      return res.status(400).send('Smart playlists are maintained automatically')
+    }
+
     let playlistMediaItem = null
     if (req.params.episodeId) {
       playlistMediaItem = req.playlist.playlistMediaItems.find((pmi) => pmi.mediaItemId === req.params.episodeId)
@@ -394,6 +461,9 @@ class PlaylistController {
   async addBatch(req, res) {
     if (!req.body.items?.length || !Array.isArray(req.body.items) || req.body.items.some((i) => !i?.libraryItemId || typeof i.libraryItemId !== 'string' || (i.episodeId && typeof i.episodeId !== 'string'))) {
       return res.status(400).send('Invalid request body items')
+    }
+    if (req.playlist.smartConfig) {
+      return res.status(400).send('Smart playlists are maintained automatically')
     }
 
     // Find all library items
@@ -463,6 +533,9 @@ class PlaylistController {
   async removeBatch(req, res) {
     if (!req.body.items?.length || !Array.isArray(req.body.items) || req.body.items.some((i) => !i?.libraryItemId || typeof i.libraryItemId !== 'string' || (i.episodeId && typeof i.episodeId !== 'string'))) {
       return res.status(400).send('Invalid request body items')
+    }
+    if (req.playlist.smartConfig) {
+      return res.status(400).send('Smart playlists are maintained automatically')
     }
 
     req.playlist.playlistMediaItems = await req.playlist.getMediaItemsExpandedWithLibraryItem()
@@ -563,6 +636,27 @@ class PlaylistController {
       await transaction.rollback()
       Logger.error('[PlaylistController] createFromCollection:', error)
       res.status(500).send('Failed to create playlist')
+    }
+  }
+
+  /**
+   * POST: /api/playlists/:id/recompute
+   * Force a smart playlist to reconcile its rules immediately.
+   *
+   * @param {PlaylistControllerRequest} req
+   * @param {Response} res
+   */
+  async recompute(req, res) {
+    if (!req.playlist.smartConfig) {
+      return res.status(400).send('Playlist is not a smart playlist')
+    }
+    try {
+      await SmartPlaylistManager.recomputePlaylist(req.playlist.id, { emit: true })
+      req.playlist.playlistMediaItems = await req.playlist.getMediaItemsExpandedWithLibraryItem()
+      res.json(req.playlist.toOldJSONExpanded())
+    } catch (error) {
+      Logger.error(`[PlaylistController] recompute ${req.playlist.id}:`, error)
+      res.status(500).send('Failed to recompute smart playlist')
     }
   }
 

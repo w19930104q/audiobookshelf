@@ -5,6 +5,9 @@
       <div class="w-full h-full bg-primary relative rounded-sm overflow-hidden">
         <covers-playlist-cover ref="cover" :items="items" :width="cardWidth" :height="coverHeight" />
       </div>
+      <div v-if="playlist && playlist.smartConfig" class="absolute top-1 left-1 z-20 w-6 h-6 rounded-full bg-black/65 flex items-center justify-center" title="Smart playlist">
+        <span class="material-symbols text-yellow-300" style="font-size: 1rem; line-height: 1">auto_awesome</span>
+      </div>
       <div v-show="isHovering && userCanUpdate" class="w-full h-full absolute top-0 left-0 z-10 bg-black/40 pointer-events-none">
         <div class="absolute pointer-events-auto" :style="{ top: 0.5 + 'em', right: 0.5 + 'em' }" @click.stop.prevent="clickEdit">
           <span class="material-symbols text-white/75 hover:text-white/100" :style="{ fontSize: 1.25 + 'em' }">edit</span>

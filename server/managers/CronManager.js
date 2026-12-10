@@ -5,6 +5,7 @@ const Database = require('../Database')
 const LibraryScanner = require('../scanner/LibraryScanner')
 
 const ShareManager = require('./ShareManager')
+const SmartPlaylistManager = require('./SmartPlaylistManager')
 
 class CronManager {
   constructor(podcastManager, playbackSessionManager) {
@@ -26,8 +27,23 @@ class CronManager {
    */
   async init(libraries) {
     this.initOpenSessionCleanupCron()
+    this.initSmartPlaylistRecomputeCron()
     this.initLibraryScanCrons(libraries)
     await this.initPodcastCrons()
+  }
+
+  /**
+   * Re-evaluate relative date windows such as "last 30 days" after midnight.
+   */
+  initSmartPlaylistRecomputeCron() {
+    cron.schedule('15 0 * * *', async () => {
+      Logger.debug('[CronManager] Smart playlist daily recompute cron executing')
+      try {
+        await SmartPlaylistManager.recomputeAll({ emit: true })
+      } catch (error) {
+        Logger.error('[CronManager] Smart playlist daily recompute failed', error)
+      }
+    })
   }
 
   /**

@@ -39,6 +39,7 @@ const CronManager = require('./managers/CronManager')
 const ApiCacheManager = require('./managers/ApiCacheManager')
 const BinaryManager = require('./managers/BinaryManager')
 const ShareManager = require('./managers/ShareManager')
+const SmartPlaylistManager = require('./managers/SmartPlaylistManager')
 const LibraryScanner = require('./scanner/LibraryScanner')
 
 //Import the main Passport and Express-Session library
@@ -218,6 +219,14 @@ class Server {
         LibraryScanner.scanFilesChanged(pendingFileUpdates, pendingTask)
       })
     }
+
+    // Reconcile rules once after startup so offline library/progress changes and
+    // relative date windows are reflected before the first playlist page load.
+    process.nextTick(() => {
+      SmartPlaylistManager.recomputeAll({ emit: true }).catch((error) => {
+        Logger.error('[Server] Initial smart playlist recompute failed', error)
+      })
+    })
   }
 
   /**

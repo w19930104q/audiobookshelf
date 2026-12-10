@@ -19,6 +19,7 @@ const RssFeedManager = require('../managers/RssFeedManager')
 const CacheManager = require('../managers/CacheManager')
 const CoverManager = require('../managers/CoverManager')
 const ShareManager = require('../managers/ShareManager')
+const SmartPlaylistManager = require('../managers/SmartPlaylistManager')
 
 /**
  * @typedef RequestUserObject
@@ -278,6 +279,7 @@ class LibraryItemController {
 
       Logger.debug(`[LibraryItemController] Updated library item media ${req.libraryItem.media.title}`)
       SocketAuthority.libraryItemEmitter('item_updated', req.libraryItem)
+      SmartPlaylistManager.scheduleLibraryRecompute(req.libraryItem.libraryId, { delay: 500 })
     }
     res.json({
       updated: hasUpdates,
@@ -715,6 +717,7 @@ class LibraryItemController {
         Logger.debug(`[LibraryItemController] Updated library item media "${libraryItem.media.title}"`)
         SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
         itemsUpdated++
+        SmartPlaylistManager.scheduleLibraryRecompute(libraryItem.libraryId, { delay: 500 })
       }
     }
 

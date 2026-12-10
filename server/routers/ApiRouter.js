@@ -36,6 +36,7 @@ const MiscController = require('../controllers/MiscController')
 const ShareController = require('../controllers/ShareController')
 const StatsController = require('../controllers/StatsController')
 const ApiKeyController = require('../controllers/ApiKeyController')
+const SmartPlaylistManager = require('../managers/SmartPlaylistManager')
 
 class ApiRouter {
   constructor(Server) {
@@ -162,6 +163,7 @@ class ApiRouter {
     this.router.get('/playlists/:id', PlaylistController.middleware.bind(this), PlaylistController.findOne.bind(this))
     this.router.patch('/playlists/:id', PlaylistController.middleware.bind(this), PlaylistController.update.bind(this))
     this.router.delete('/playlists/:id', PlaylistController.middleware.bind(this), PlaylistController.delete.bind(this))
+    this.router.post('/playlists/:id/recompute', PlaylistController.middleware.bind(this), PlaylistController.recompute.bind(this))
     this.router.post('/playlists/:id/item', PlaylistController.middleware.bind(this), PlaylistController.addItem.bind(this))
     this.router.delete('/playlists/:id/item/:libraryItemId/:episodeId?', PlaylistController.middleware.bind(this), PlaylistController.removeItem.bind(this))
     this.router.post('/playlists/:id/batch/add', PlaylistController.middleware.bind(this), PlaylistController.addBatch.bind(this))
@@ -404,6 +406,12 @@ class ApiRouter {
     }
 
     await Database.libraryItemModel.removeById(libraryItemId)
+
+    try {
+      await SmartPlaylistManager.recomputeLibrary(libraryId, { emit: true })
+    } catch (error) {
+      Logger.error(`[ApiRouter] Smart playlist recompute failed after deleting library item ${libraryItemId}`, error)
+    }
 
     SocketAuthority.emitter('item_removed', {
       id: libraryItemId,

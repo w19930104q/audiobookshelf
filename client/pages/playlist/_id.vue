@@ -12,6 +12,13 @@
             <h1 class="text-2xl md:text-3xl font-sans w-full md:w-fit mb-4 md:mb-0">
               {{ playlistName }}
             </h1>
+            <span
+              v-if="playlist.smartConfig"
+              class="inline-flex items-center text-xs font-semibold text-yellow-200 bg-yellow-400/10 border border-yellow-300/20 rounded-full px-3 py-1 mb-4 md:mb-0 md:ml-3"
+            >
+              <span class="material-symbols text-base mr-1">auto_awesome</span>
+              智能列表 · 自动更新
+            </span>
             <div class="grow" />
 
             <ui-btn v-if="showPlayButton" :disabled="streaming" color="bg-success" :padding-x="4" small class="flex items-center h-9 mr-2" @click="clickPlay">
@@ -26,9 +33,12 @@
 
           <div class="my-8 max-w-2xl">
             <p class="text-base text-gray-100">{{ description }}</p>
+            <p v-if="playlist.smartConfig" class="text-sm text-gray-400 mt-2">
+              列表内容由保存的条件自动计算；库刷新、标签/作者/系列变化或阅读进度变化后会自动加入或移出书籍。
+            </p>
           </div>
 
-          <tables-playlist-items-table :items="playlistItems" :playlist-id="playlistId" />
+          <tables-playlist-items-table :items="playlistItems" :playlist-id="playlistId" :smart="!!playlist.smartConfig" />
         </div>
       </div>
     </div>
@@ -106,7 +116,11 @@ export default {
   },
   methods: {
     editClick() {
-      this.$store.commit('globals/setEditPlaylist', this.playlist)
+      if (this.playlist.smartConfig) {
+        this.$store.commit('globals/setEditSmartPlaylist', this.playlist)
+      } else {
+        this.$store.commit('globals/setEditPlaylist', this.playlist)
+      }
     },
     removeClick() {
       const payload = {

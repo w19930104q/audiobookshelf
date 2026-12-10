@@ -3,7 +3,8 @@
     <div v-if="item" class="flex h-16 md:h-20">
       <div class="w-10 min-w-10 md:w-16 md:max-w-16 h-full">
         <div class="flex h-full items-center justify-center">
-          <span class="material-symbols drag-handle text-lg md:text-xl">menu</span>
+          <span v-if="!smart" class="material-symbols drag-handle text-lg md:text-xl">menu</span>
+          <span v-else class="material-symbols text-lg md:text-xl text-yellow-300/80">auto_awesome</span>
         </div>
       </div>
       <div class="h-full relative flex items-center" :style="{ width: coverWidth + 'px', minWidth: coverWidth + 'px', maxWidth: coverWidth + 'px' }">
@@ -38,7 +39,7 @@
         <div v-if="userCanUpdate" class="mx-1" :class="isHovering ? '' : 'ml-6'">
           <ui-icon-btn icon="edit" borderless @click="clickEdit" />
         </div>
-        <div class="mx-1" :class="isHovering ? '' : 'ml-6'">
+        <div v-if="!smart" class="mx-1" :class="isHovering ? '' : 'ml-6'">
           <ui-icon-btn icon="close" borderless @click="removeClick" />
         </div>
       </div>
@@ -55,7 +56,11 @@ export default {
       default: () => {}
     },
     isDragging: Boolean,
-    bookCoverAspectRatio: Number
+    bookCoverAspectRatio: Number,
+    smart: {
+      type: Boolean,
+      default: false
+    }
   },
   data() {
     return {

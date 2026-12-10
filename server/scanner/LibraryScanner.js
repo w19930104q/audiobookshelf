@@ -14,6 +14,7 @@ const LibraryItemScanner = require('./LibraryItemScanner')
 const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const Task = require('../objects/Task')
+const SmartPlaylistManager = require('../managers/SmartPlaylistManager')
 
 class LibraryScanner {
   constructor() {
@@ -101,6 +102,17 @@ class LibraryScanner {
           library.changed('extraData', true)
         }
         await library.save()
+
+      try {
+        const recomputeResult = await SmartPlaylistManager.recomputeLibrary(library.id, { emit: true })
+        libraryScan.addLog(
+          LogLevel.INFO,
+          `Smart playlists recomputed: ${recomputeResult.playlistCount} lists / ${recomputeResult.bookCount} books in ${recomputeResult.durationMs}ms`
+        )
+      } catch (smartPlaylistError) {
+        Logger.error(`[LibraryScanner] Smart playlist recompute failed for library "${library.name}"`, smartPlaylistError)
+        libraryScan.addLog(LogLevel.ERROR, `Smart playlist recompute failed: ${smartPlaylistError.message}`)
+      }
       }
 
       task.data.scanResults = libraryScan.scanResults
@@ -393,6 +405,7 @@ class LibraryScanner {
       updated: 0,
       removed: 0
     }
+    const changedLibraryIds = new Set()
 
     // files grouped by folder
     const folderGroups = this.getFileUpdatesGrouped(fileUpdates)
@@ -442,6 +455,7 @@ class LibraryScanner {
       // If something was updated then reset numIssues filter data for library
       if (resetFilterData) {
         await Database.resetLibraryIssuesFilterData(libraryId)
+        changedLibraryIds.add(libraryId)
       }
     }
 
@@ -462,6 +476,12 @@ class LibraryScanner {
     TaskManager.taskFinished(pendingTask)
 
     this.scanningFilesChanged = false
+
+    // Incremental watcher updates only touch a subset of items; debounce the
+    // smart playlist reconciliation so bursts of file events produce one pass.
+    for (const libraryId of changedLibraryIds) {
+      SmartPlaylistManager.scheduleLibraryRecompute(libraryId, { delay: 250 })
+    }
 
     if (this.pendingFileUpdatesToScan.length) {
       Logger.debug(`[LibraryScanner] File updates finished scanning with more updates in queue (${this.pendingFileUpdatesToScan.length})`)

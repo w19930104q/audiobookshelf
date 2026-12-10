@@ -7,6 +7,8 @@ export const state = () => ({
   showEditCollectionModal: false,
   showPlaylistsModal: false,
   showEditPlaylistModal: false,
+  showSmartPlaylistModal: false,
+  selectedSmartPlaylist: null,
   showEditPodcastEpisode: false,
   showViewPodcastEpisodeModal: false,
   showRSSFeedOpenCloseModal: false,
@@ -136,6 +138,13 @@ export const mutations = {
   },
   setShowEditPlaylistModal(state, val) {
     state.showEditPlaylistModal = val
+  },
+  setShowSmartPlaylistModal(state, val) {
+    state.showSmartPlaylistModal = val
+  },
+  setEditSmartPlaylist(state, playlist) {
+    state.selectedSmartPlaylist = playlist || null
+    state.showSmartPlaylistModal = true
   },
   setShowEditPodcastEpisodeModal(state, val) {
     state.showEditPodcastEpisode = val

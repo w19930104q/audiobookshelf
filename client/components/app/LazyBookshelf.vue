@@ -240,7 +240,11 @@ export default {
       } else if (this.entityName === 'collections') {
         this.$store.commit('globals/setEditCollection', entity)
       } else if (this.entityName === 'playlists') {
-        this.$store.commit('globals/setEditPlaylist', entity)
+        if (entity.smartConfig) {
+          this.$store.commit('globals/setEditSmartPlaylist', entity)
+        } else {
+          this.$store.commit('globals/setEditPlaylist', entity)
+        }
       } else if (this.entityName === 'authors') {
         this.$store.commit('globals/showEditAuthorModal', entity)
       }

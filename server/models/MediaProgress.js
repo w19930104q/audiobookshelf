@@ -135,6 +135,16 @@ class MediaProgress extends Model {
       options.individualHooks = true
     })
 
+    // Progress changes drive progress-based smart lists. The manager debounces
+    // high-frequency playback syncs and only reconciles playlist membership rows.
+    MediaProgress.addHook('afterSave', (instance) => {
+      try {
+        require('../managers/SmartPlaylistManager').scheduleProgressUpdate(instance)
+      } catch (error) {
+        Logger.debug(`[MediaProgress] Failed to schedule smart playlist update: ${error.message}`)
+      }
+    })
+
     // update the potentially cached user after destroying the media progress
     MediaProgress.addHook('afterDestroy', (instance) => {
       user.mediaProgressRemoved(instance)

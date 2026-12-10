@@ -20,6 +20,14 @@ class Playlist extends Model {
     this.createdAt
     /** @type {Date} */
     this.updatedAt
+    /** @type {object|null} Smart playlist rule configuration */
+    this.smartConfig
+    /** @type {Date|null} */
+    this.smartRecomputedAt
+    /** @type {string|null} */
+    this.smartStatus
+    /** @type {string|null} */
+    this.smartError
 
     // Expanded properties
 
@@ -195,13 +203,24 @@ class Playlist extends Model {
         }
       }
 
+      const isSmartPlaylist = !!playlist.smartConfig
       // If playlist is now empty then remove it
       const jsonExpanded = await playlist.getOldJsonExpanded()
-      if (!numMediaItems) {
+      if (!numMediaItems && !isSmartPlaylist) {
         Logger.info(`[ApiRouter] Playlist "${playlist.name}" has no more items - removing it`)
         await playlist.destroy()
         SocketAuthority.clientEmitter(playlist.userId, 'playlist_removed', jsonExpanded)
       } else {
+        if (isSmartPlaylist) {
+          // The deletion helper may run before the library item row is removed.
+          // Schedule a debounced reconciliation; the delete route also recomputes
+          // immediately after the library item and book are gone.
+          try {
+            require('../managers/SmartPlaylistManager').scheduleLibraryRecompute(playlist.libraryId, { delay: 250 })
+          } catch (error) {
+            Logger.debug(`[Playlist] Failed to schedule smart playlist recompute after item removal: ${error.message}`)
+          }
+        }
         SocketAuthority.clientEmitter(playlist.userId, 'playlist_updated', jsonExpanded)
       }
     }
@@ -220,7 +239,11 @@ class Playlist extends Model {
           primaryKey: true
         },
         name: DataTypes.STRING,
-        description: DataTypes.TEXT
+        description: DataTypes.TEXT,
+        smartConfig: DataTypes.JSON,
+        smartRecomputedAt: DataTypes.DATE,
+        smartStatus: DataTypes.STRING,
+        smartError: DataTypes.TEXT
       },
       {
         sequelize,
@@ -340,7 +363,11 @@ class Playlist extends Model {
       userId: this.userId,
       description: this.description,
       lastUpdate: this.updatedAt.valueOf(),
-      createdAt: this.createdAt.valueOf()
+      createdAt: this.createdAt.valueOf(),
+      smartConfig: this.smartConfig || null,
+      smartRecomputedAt: this.smartRecomputedAt?.valueOf?.() || this.smartRecomputedAt || null,
+      smartStatus: this.smartConfig ? this.smartStatus || 'ready' : null,
+      smartError: this.smartError || null
     }
   }
 

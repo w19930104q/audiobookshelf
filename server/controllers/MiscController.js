@@ -16,6 +16,7 @@ const { sanitize } = require('../utils/htmlSanitizer')
 
 const TaskManager = require('../managers/TaskManager')
 const adminStats = require('../utils/queries/adminStats')
+const SmartPlaylistManager = require('../managers/SmartPlaylistManager')
 
 /**
  * @typedef RequestUserObject
@@ -422,6 +423,10 @@ class MiscController {
       }
     }
 
+    for (const libraryId of new Set(libraryItemsWithTag.map((item) => item.libraryId).filter(Boolean))) {
+      SmartPlaylistManager.scheduleLibraryRecompute(libraryId, { delay: 300 })
+    }
+
     res.json({
       tagMerged,
       numItemsUpdated
@@ -462,6 +467,10 @@ class MiscController {
 
       SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
       numItemsUpdated++
+    }
+
+    for (const libraryId of new Set(libraryItemsWithTag.map((item) => item.libraryId).filter(Boolean))) {
+      SmartPlaylistManager.scheduleLibraryRecompute(libraryId, { delay: 300 })
     }
 
     res.json({
@@ -560,6 +569,10 @@ class MiscController {
       }
     }
 
+    for (const libraryId of new Set(libraryItemsWithGenre.map((item) => item.libraryId).filter(Boolean))) {
+      SmartPlaylistManager.scheduleLibraryRecompute(libraryId, { delay: 300 })
+    }
+
     res.json({
       genreMerged,
       numItemsUpdated
@@ -600,6 +613,10 @@ class MiscController {
 
       SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
       numItemsUpdated++
+    }
+
+    for (const libraryId of new Set(libraryItemsWithGenre.map((item) => item.libraryId).filter(Boolean))) {
+      SmartPlaylistManager.scheduleLibraryRecompute(libraryId, { delay: 300 })
     }
 
     res.json({

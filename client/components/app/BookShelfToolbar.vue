@@ -59,6 +59,17 @@
 
         <div class="grow hidden sm:inline-block" />
 
+        <ui-btn
+          v-if="(isLibraryPage || isPlaylistsPage) && isBookLibrary && !isBatchSelecting"
+          color="bg-success"
+          small
+          class="ml-1 sm:ml-4"
+          @click="openSmartPlaylistModal"
+        >
+          <span class="material-symbols text-xl mr-1">auto_awesome</span>
+          <span class="hidden md:inline">新建智能列表</span>
+        </ui-btn>
+
         <!-- library filter select -->
         <controls-library-filter-select v-if="isLibraryPage && !isBatchSelecting" v-model="settings.filterBy" class="w-36 sm:w-44 md:w-48 h-7.5 ml-1 sm:ml-4" @change="updateFilter" />
 
@@ -327,6 +338,9 @@ export default {
     }
   },
   methods: {
+    openSmartPlaylistModal() {
+      this.$store.commit('globals/setEditSmartPlaylist', null)
+    },
     addSubtitlesMenuItem(items) {
       if (this.isBookLibrary && (!this.page || this.page === 'search')) {
         if (this.settings.showSubtitles) {

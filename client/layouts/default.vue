@@ -14,6 +14,7 @@
     <modals-collections-edit-modal />
     <modals-playlists-add-create-modal />
     <modals-playlists-edit-modal />
+    <modals-playlists-smart-edit-modal />
     <modals-podcast-edit-episode />
     <modals-podcast-view-episode />
     <modals-authors-edit-modal />

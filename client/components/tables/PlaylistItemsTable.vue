@@ -9,10 +9,10 @@
       <div class="grow" />
       <p v-if="totalDuration" class="text-sm text-gray-200">{{ totalDurationPretty }}</p>
     </div>
-    <draggable v-model="itemsCopy" v-bind="dragOptions" class="list-group" handle=".drag-handle" draggable=".item" tag="div" @start="drag = true" @end="drag = false" @update="draggableUpdate">
+    <draggable v-model="itemsCopy" v-bind="dragOptions" :disabled="smart" class="list-group" handle=".drag-handle" draggable=".item" tag="div" @start="drag = true" @end="drag = false" @update="draggableUpdate">
       <transition-group type="transition" :name="!drag ? 'playlist-item' : null">
         <template v-for="(item, index) in itemsCopy">
-          <tables-playlist-item-table-row :key="index" :is-dragging="drag" :item="item" :playlist-id="playlistId" :book-cover-aspect-ratio="bookCoverAspectRatio" class="item" :class="drag ? '' : 'playlist-item-item'" @edit="editItem" />
+          <tables-playlist-item-table-row :key="index" :is-dragging="drag" :item="item" :playlist-id="playlistId" :book-cover-aspect-ratio="bookCoverAspectRatio" :smart="smart" class="item" :class="drag ? '' : 'playlist-item-item'" @edit="editItem" />
         </template>
       </transition-group>
     </draggable>
@@ -31,6 +31,10 @@ export default {
     items: {
       type: Array,
       default: () => []
+    },
+    smart: {
+      type: Boolean,
+      default: false
     }
   },
   data() {

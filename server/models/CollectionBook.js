@@ -12,6 +12,12 @@ class CollectionBook extends Model {
     this.bookId
     /** @type {UUIDV4} */
     this.collectionId
+    /** @type {'manual'|'auto'} */
+    this.source
+    /** @type {UUIDV4|null} */
+    this.ruleId
+    /** @type {number|null} */
+    this.ruleVersion
     /** @type {Date} */
     this.createdAt
   }
@@ -24,13 +30,31 @@ class CollectionBook extends Model {
           defaultValue: DataTypes.UUIDV4,
           primaryKey: true
         },
-        order: DataTypes.INTEGER
+        order: DataTypes.INTEGER,
+        source: {
+          type: DataTypes.STRING,
+          allowNull: false,
+          defaultValue: 'manual'
+        },
+        ruleId: DataTypes.UUID,
+        ruleVersion: DataTypes.INTEGER
       },
       {
         sequelize,
         timestamps: true,
         updatedAt: false,
-        modelName: 'collectionBook'
+        modelName: 'collectionBook',
+        indexes: [
+          {
+            name: 'unique_collection_book_pair',
+            unique: true,
+            fields: ['collectionId', 'bookId']
+          },
+          {
+            name: 'collectionBooks_ruleId',
+            fields: ['ruleId']
+          }
+        ]
       }
     )
 

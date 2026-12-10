@@ -15,6 +15,7 @@ const ScanLogger = require('./ScanLogger')
 const LibraryItem = require('../models/LibraryItem')
 const LibraryFile = require('../objects/files/LibraryFile')
 const SocketAuthority = require('../SocketAuthority')
+const AutoCollectionRuleManager = require('../managers/AutoCollectionRuleManager')
 
 class LibraryItemScanner {
   constructor() {}
@@ -67,6 +68,12 @@ class LibraryItemScanner {
       SocketAuthority.libraryItemEmitter('item_updated', expandedLibraryItem)
 
       await this.finalizeAuthorsAndSeriesFromScan(library.id, scanLogger)
+
+      try {
+        await AutoCollectionRuleManager.handleLibraryItemChanged(expandedLibraryItem)
+      } catch (error) {
+        Logger.error(`[LibraryItemScanner] Failed to sync automatic collections for "${libraryItem.id}":`, error)
+      }
 
       return ScanResult.UPDATED
     }
@@ -219,6 +226,13 @@ class LibraryItemScanner {
     const newLibraryItem = await this.scanNewLibraryItem(libraryItemScanData, library.settings, scanLogger)
     // Watcher path does not go through full-library scan cleanup — emit author book count updates here
     await BookScanner.emitAuthorsNumBooksUpdated(library.id, scanLogger)
+    if (newLibraryItem) {
+      try {
+        await AutoCollectionRuleManager.handleLibraryItemChanged(newLibraryItem)
+      } catch (error) {
+        Logger.error(`[LibraryItemScanner] Failed to sync automatic collections for new item "${newLibraryItem.id}":`, error)
+      }
+    }
     return newLibraryItem
   }
 }

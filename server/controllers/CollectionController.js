@@ -6,6 +6,7 @@ const Database = require('../Database')
 const htmlSanitizer = require('../utils/htmlSanitizer')
 
 const RssFeedManager = require('../managers/RssFeedManager')
+const AutoCollectionRuleManager = require('../managers/AutoCollectionRuleManager')
 
 /**
  * @typedef RequestUserObject
@@ -215,6 +216,12 @@ class CollectionController {
 
     if (jsonExpanded) {
       SocketAuthority.clientEmitter(req.user.id, 'collection_removed', jsonExpanded)
+    }
+
+    try {
+      await AutoCollectionRuleManager.removeRulesForCollection(req.collection.id)
+    } catch (error) {
+      Logger.error('[CollectionController] Failed to remove automatic rules for deleted collection:', error)
     }
 
     await req.collection.destroy()

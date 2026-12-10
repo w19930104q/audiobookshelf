@@ -117,6 +117,16 @@ class Database {
     return this.models.collectionBook
   }
 
+  /** @type {typeof import('./models/CollectionRule')} */
+  get collectionRuleModel() {
+    return this.models.collectionRule
+  }
+
+  /** @type {typeof import('./models/CollectionRuleBook')} */
+  get collectionRuleBookModel() {
+    return this.models.collectionRuleBook
+  }
+
   /** @type {typeof import('./models/Playlist')} */
   get playlistModel() {
     return this.models.playlist
@@ -331,6 +341,8 @@ class Database {
     require('./models/BookAuthor').init(this.sequelize)
     require('./models/Collection').init(this.sequelize)
     require('./models/CollectionBook').init(this.sequelize)
+    require('./models/CollectionRule').init(this.sequelize)
+    require('./models/CollectionRuleBook').init(this.sequelize)
     require('./models/Playlist').init(this.sequelize)
     require('./models/PlaylistMediaItem').init(this.sequelize)
     require('./models/Device').init(this.sequelize)

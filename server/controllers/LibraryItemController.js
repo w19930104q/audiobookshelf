@@ -19,6 +19,7 @@ const RssFeedManager = require('../managers/RssFeedManager')
 const CacheManager = require('../managers/CacheManager')
 const CoverManager = require('../managers/CoverManager')
 const ShareManager = require('../managers/ShareManager')
+const AutoCollectionRuleManager = require('../managers/AutoCollectionRuleManager')
 
 /**
  * @typedef RequestUserObject
@@ -278,6 +279,12 @@ class LibraryItemController {
 
       Logger.debug(`[LibraryItemController] Updated library item media ${req.libraryItem.media.title}`)
       SocketAuthority.libraryItemEmitter('item_updated', req.libraryItem)
+
+      try {
+        await AutoCollectionRuleManager.handleLibraryItemChanged(req.libraryItem)
+      } catch (error) {
+        Logger.error('[LibraryItemController] Failed to sync automatic collections after metadata update:', error)
+      }
     }
     res.json({
       updated: hasUpdates,
@@ -661,6 +668,8 @@ class LibraryItemController {
     }
 
     let itemsUpdated = 0
+    /** @type {Map<string, string[]>} */
+    const updatedBookIdsByLibrary = new Map()
 
     const seriesIdsRemoved = []
     const authorIdsRemoved = []
@@ -715,6 +724,11 @@ class LibraryItemController {
         Logger.debug(`[LibraryItemController] Updated library item media "${libraryItem.media.title}"`)
         SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
         itemsUpdated++
+        if (libraryItem.isBook) {
+          const bookIds = updatedBookIdsByLibrary.get(libraryItem.libraryId) || []
+          bookIds.push(libraryItem.mediaId)
+          updatedBookIdsByLibrary.set(libraryItem.libraryId, bookIds)
+        }
       }
     }
 
@@ -723,6 +737,14 @@ class LibraryItemController {
     }
     if (authorIdsRemoved.length) {
       await this.checkRemoveAuthorsWithNoBooks(authorIdsRemoved)
+    }
+
+    for (const [libraryId, bookIds] of updatedBookIdsByLibrary) {
+      try {
+        await AutoCollectionRuleManager.syncLibraryItems(libraryId, bookIds)
+      } catch (error) {
+        Logger.error('[LibraryItemController] Failed to sync automatic collections after batch update:', error)
+      }
     }
 
     res.json({

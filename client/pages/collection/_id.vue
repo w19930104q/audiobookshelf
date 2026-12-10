@@ -24,6 +24,10 @@
               <ui-icon-btn icon="rss_feed" class="mx-0.5" :bg-color="rssFeed ? 'bg-success' : 'bg-primary'" outlined @click="showRSSFeedModal" />
             </ui-tooltip>
 
+            <ui-tooltip v-if="userCanUpdate" text="Automatic collection rules" direction="top">
+              <ui-icon-btn icon="tune" class="mx-0.5" bg-color="bg-primary" outlined aria-label="Automatic collection rules" @click="showAutoRuleModal = true" />
+            </ui-tooltip>
+
             <button type="button" class="h-9 w-9 flex items-center justify-center shadow-xs pl-3 pr-3 text-left focus:outline-hidden cursor-pointer text-gray-100 hover:text-gray-200 rounded-full hover:bg-white/5 mx-px" @click.stop.prevent="editClick">
               <span class="material-symbols text-xl">edit</span>
             </button>
@@ -42,11 +46,17 @@
     <div v-show="processing" class="absolute top-0 left-0 w-full h-full z-10 bg-black/40 flex items-center justify-center">
       <ui-loading-indicator />
     </div>
+    <collections-auto-rule-modal v-model="showAutoRuleModal" :collection-id="collectionId" @changed="refreshCollection" />
   </div>
 </template>
 
 <script>
+import CollectionsAutoRuleModal from '~/components/modals/collections/AutoRuleModal.vue'
+
 export default {
+  components: {
+    CollectionsAutoRuleModal
+  },
   async asyncData({ store, params, app, redirect, route }) {
     if (!store.state.user.user) {
       return redirect(`/login?redirect=${route.path}`)
@@ -72,7 +82,8 @@ export default {
   },
   data() {
     return {
-      processing: false
+      processing: false,
+      showAutoRuleModal: false
     }
   },
   computed: {
@@ -253,15 +264,33 @@ export default {
         console.log('RSS Feed Closed', data)
         this.rssFeed = null
       }
+    },
+    async refreshCollection() {
+      try {
+        const collection = await this.$axios.$get(`/api/collections/${this.collectionId}?include=rssfeed`)
+        if (collection) {
+          this.rssFeed = collection.rssFeed || this.rssFeed
+          this.$store.commit('libraries/addUpdateCollection', collection)
+        }
+      } catch (error) {
+        console.error('Failed to refresh collection after rule update', error)
+      }
+    },
+    onAutoCollectionRuleUpdated(data) {
+      if (data?.collectionId === this.collectionId) {
+        this.refreshCollection()
+      }
     }
   },
   mounted() {
     this.$root.socket.on('rss_feed_open', this.rssFeedOpen)
     this.$root.socket.on('rss_feed_closed', this.rssFeedClosed)
+    this.$root.socket.on('collection_rule_reconciled', this.onAutoCollectionRuleUpdated)
   },
   beforeDestroy() {
     this.$root.socket.off('rss_feed_open', this.rssFeedOpen)
     this.$root.socket.off('rss_feed_closed', this.rssFeedClosed)
+    this.$root.socket.off('collection_rule_reconciled', this.onAutoCollectionRuleUpdated)
   }
 }
 </script>

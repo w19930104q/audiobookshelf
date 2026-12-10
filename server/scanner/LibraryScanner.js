@@ -14,6 +14,7 @@ const LibraryItemScanner = require('./LibraryItemScanner')
 const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const Task = require('../objects/Task')
+const AutoCollectionRuleManager = require('../managers/AutoCollectionRuleManager')
 
 class LibraryScanner {
   constructor() {
@@ -288,6 +289,14 @@ class LibraryScanner {
 
     // Author book count updates and empty authors/series cleanup after all items are processed
     await LibraryItemScanner.finalizeAuthorsAndSeriesFromScan(libraryScan.libraryId, libraryScan)
+
+    // Full scans are the authoritative ingestion/metadata-change point: recompute
+    // all automatic collection rules for this library in bounded SQL batches.
+    try {
+      await AutoCollectionRuleManager.reconcileLibrary(libraryScan.libraryId)
+    } catch (error) {
+      Logger.error(`[LibraryScanner] Failed to reconcile automatic collections for library "${libraryScan.libraryId}":`, error)
+    }
 
     libraryScan.addLog(LogLevel.INFO, `Scan completed. ${libraryScan.resultStats}`)
     return false

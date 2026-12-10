@@ -16,6 +16,7 @@ const { fileUploadParser, requireUploadPermission } = require('../utils/fileUplo
 const LibraryController = require('../controllers/LibraryController')
 const UserController = require('../controllers/UserController')
 const CollectionController = require('../controllers/CollectionController')
+const CollectionRuleController = require('../controllers/CollectionRuleController')
 const PlaylistController = require('../controllers/PlaylistController')
 const MeController = require('../controllers/MeController')
 const BackupController = require('../controllers/BackupController')
@@ -153,6 +154,16 @@ class ApiRouter {
     this.router.delete('/collections/:id/book/:bookId', CollectionController.middleware.bind(this), CollectionController.removeBook.bind(this))
     this.router.post('/collections/:id/batch/add', CollectionController.middleware.bind(this), CollectionController.addBatch.bind(this))
     this.router.post('/collections/:id/batch/remove', CollectionController.middleware.bind(this), CollectionController.removeBatch.bind(this))
+
+    // Collection Automatic Rule Routes
+    this.router.get('/collections/:id/rules', CollectionController.middleware.bind(this), CollectionRuleController.findForCollection.bind(CollectionRuleController))
+    this.router.post('/collections/:id/rules', CollectionController.middleware.bind(this), CollectionRuleController.createForCollection.bind(CollectionRuleController))
+    this.router.get('/collection-rules', CollectionRuleController.findAll.bind(CollectionRuleController))
+    this.router.post('/collection-rules/preview', CollectionRuleController.preview.bind(CollectionRuleController))
+    this.router.get('/collection-rules/:ruleId', CollectionRuleController.middleware.bind(CollectionRuleController), CollectionRuleController.findOne.bind(CollectionRuleController))
+    this.router.patch('/collection-rules/:ruleId', CollectionRuleController.middleware.bind(CollectionRuleController), CollectionRuleController.update.bind(CollectionRuleController))
+    this.router.delete('/collection-rules/:ruleId', CollectionRuleController.middleware.bind(CollectionRuleController), CollectionRuleController.delete.bind(CollectionRuleController))
+    this.router.post('/collection-rules/:ruleId/recompute', CollectionRuleController.middleware.bind(CollectionRuleController), CollectionRuleController.recompute.bind(CollectionRuleController))
 
     //
     // Playlist Routes

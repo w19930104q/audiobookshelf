@@ -16,6 +16,8 @@ class Series extends Model {
     this.description
     /** @type {UUIDV4} */
     this.libraryId
+    /** @type {number} Monotonic version of the manual book order for optimistic concurrency. */
+    this.manualOrderVersion
     /** @type {Date} */
     this.createdAt
     /** @type {Date} */
@@ -106,7 +108,12 @@ class Series extends Model {
         },
         name: DataTypes.STRING,
         nameIgnorePrefix: DataTypes.STRING,
-        description: DataTypes.TEXT
+        description: DataTypes.TEXT,
+        manualOrderVersion: {
+          type: DataTypes.INTEGER,
+          allowNull: false,
+          defaultValue: 0
+        }
       },
       {
         sequelize,
@@ -153,7 +160,7 @@ class Series extends Model {
    */
   getBooksExpandedWithLibraryItem() {
     return this.getBooks({
-      joinTableAttributes: ['sequence'],
+      joinTableAttributes: ['sequence', 'manualOrder'],
       include: [
         {
           model: this.sequelize.models.libraryItem
@@ -171,7 +178,12 @@ class Series extends Model {
           }
         }
       ],
-      order: [[literal('CAST(`bookSeries.sequence` AS FLOAT) ASC NULLS LAST')]]
+      order: [
+        [literal('CASE WHEN `bookSeries.manualOrder` IS NULL THEN 1 ELSE 0 END'), 'ASC'],
+        [literal('`bookSeries.manualOrder`'), 'ASC'],
+        [literal('CAST(`bookSeries.sequence` AS FLOAT) ASC NULLS LAST')],
+        [literal('`book`.`title` COLLATE NOCASE ASC')]
+      ]
     })
   }
 

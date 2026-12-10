@@ -418,7 +418,7 @@ module.exports = {
 
     let seriesInclude = {
       model: Database.bookSeriesModel,
-      attributes: ['id', 'seriesId', 'sequence', 'createdAt'],
+      attributes: ['id', 'seriesId', 'sequence', 'manualOrder', 'createdAt'],
       include: {
         model: Database.seriesModel,
         attributes: ['id', 'name', 'nameIgnorePrefix']
@@ -501,12 +501,24 @@ module.exports = {
           id: filterValue
         },
         through: {
-          attributes: ['sequence']
+          attributes: ['sequence', 'manualOrder']
         }
       })
-      if (sortBy !== 'sequence') {
-        // Secondary sort by sequence
-        sortOrder.push([Sequelize.literal('CAST(`series.bookSeries.sequence` AS FLOAT) ASC NULLS LAST')])
+
+      const manualOrderClauses = [
+        [Sequelize.literal('CASE WHEN `series.bookSeries.manualOrder` IS NULL THEN 1 ELSE 0 END'), 'ASC'],
+        [Sequelize.literal('`series.bookSeries.manualOrder`'), 'ASC']
+      ]
+      const sequenceOrderClause = Sequelize.literal('CAST(`series.bookSeries.sequence` AS FLOAT) ASC NULLS LAST')
+
+      if (!sortBy || sortBy === 'sequence') {
+        // Manual order replaces metadata sequence order for the series bookshelf.
+        sortOrder.unshift(...manualOrderClauses)
+        if (sortBy !== 'sequence') sortOrder.push(sequenceOrderClause)
+      } else {
+        sortOrder.push(...manualOrderClauses)
+        // Secondary sort by sequence for explicit non-default sorts.
+        sortOrder.push(sequenceOrderClause)
       }
     } else if (filterGroup === 'issues') {
       libraryItemWhere[Sequelize.Op.or] = [
@@ -637,7 +649,8 @@ module.exports = {
         libraryItem.series = {
           id: book.series[0].id,
           name: book.series[0].name,
-          sequence: book.series[0].bookSeries?.sequence || null
+          sequence: book.series[0].bookSeries?.sequence || null,
+          manualOrder: book.series[0].bookSeries?.manualOrder ?? null
         }
       }
 

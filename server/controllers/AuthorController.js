@@ -70,7 +70,8 @@ class AuthorController {
                 id: series.id,
                 name: series.name,
                 nameIgnorePrefix: series.nameIgnorePrefix,
-                sequence: series.bookSeries.sequence
+                sequence: series.bookSeries.sequence,
+                manualOrder: series.bookSeries.manualOrder ?? null
               }
 
               if (seriesMap[series.id]) {
@@ -87,7 +88,10 @@ class AuthorController {
         })
         // Sort series items
         for (const key in seriesMap) {
-          seriesMap[key].items = naturalSort(seriesMap[key].items).asc((li) => li.media.metadata.series.sequence)
+          seriesMap[key].items = naturalSort(seriesMap[key].items).by([
+            { asc: (li) => (li.media.metadata.series.manualOrder == null ? Number.MAX_SAFE_INTEGER : li.media.metadata.series.manualOrder) },
+            { asc: (li) => li.media.metadata.series.sequence || '' }
+          ])
         }
 
         authorJson.series = Object.values(seriesMap)

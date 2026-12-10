@@ -511,6 +511,10 @@ export default {
         this.resetEntities()
       }
     },
+    seriesOrderUpdated(payload) {
+      if (this.entityName !== 'series-books' || !payload?.seriesId || payload.seriesId !== this.seriesId) return
+      this.resetEntities()
+    },
     async settingsUpdated(settings) {
       await this.cardsHelpers.setCardSize()
       const wasUpdated = this.checkUpdateSearchParams()
@@ -791,6 +795,7 @@ export default {
 
       this.$eventBus.$on('bookshelf_clear_selection', this.clearSelectedEntities)
       this.$eventBus.$on('user-settings', this.settingsUpdated)
+      this.$eventBus.$on('series-order-updated', this.seriesOrderUpdated)
 
       if (this.$root.socket) {
         this.$root.socket.on('item_updated', this.libraryItemUpdated)
@@ -809,6 +814,7 @@ export default {
         this.$root.socket.on('author_removed', this.authorRemoved)
         this.$root.socket.on('share_open', this.shareOpen)
         this.$root.socket.on('share_closed', this.shareClosed)
+        this.$root.socket.on('series_order_updated', this.seriesOrderUpdated)
       } else {
         console.error('Bookshelf - Socket not initialized')
       }
@@ -822,6 +828,7 @@ export default {
 
       this.$eventBus.$off('bookshelf_clear_selection', this.clearSelectedEntities)
       this.$eventBus.$off('user-settings', this.settingsUpdated)
+      this.$eventBus.$off('series-order-updated', this.seriesOrderUpdated)
 
       if (this.$root.socket) {
         this.$root.socket.off('item_updated', this.libraryItemUpdated)
@@ -840,6 +847,7 @@ export default {
         this.$root.socket.off('author_removed', this.authorRemoved)
         this.$root.socket.off('share_open', this.shareOpen)
         this.$root.socket.off('share_closed', this.shareClosed)
+        this.$root.socket.off('series_order_updated', this.seriesOrderUpdated)
       } else {
         console.error('Bookshelf - Socket not initialized')
       }

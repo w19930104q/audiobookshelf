@@ -78,6 +78,11 @@ class ApiRouter {
     this.router.get('/libraries/:id/episode-downloads', LibraryController.middleware.bind(this), LibraryController.getEpisodeDownloadQueue.bind(this))
     this.router.get('/libraries/:id/series', LibraryController.middleware.bind(this), LibraryController.getAllSeriesForLibrary.bind(this))
     this.router.get('/libraries/:id/series/:seriesId', LibraryController.middleware.bind(this), LibraryController.getSeriesForLibrary.bind(this))
+    this.router.get('/libraries/:id/series/:seriesId/order', LibraryController.middleware.bind(this), LibraryController.getSeriesOrder.bind(this))
+    this.router.patch('/libraries/:id/series/:seriesId/order', LibraryController.middleware.bind(this), LibraryController.reorderSeriesOrder.bind(this))
+    this.router.post('/libraries/:id/series/:seriesId/order', LibraryController.middleware.bind(this), LibraryController.reorderSeriesOrder.bind(this))
+    this.router.patch('/libraries/:id/series/:seriesId/reorder', LibraryController.middleware.bind(this), LibraryController.reorderSeriesOrder.bind(this))
+    this.router.post('/libraries/:id/series/:seriesId/reorder', LibraryController.middleware.bind(this), LibraryController.reorderSeriesOrder.bind(this))
     this.router.get('/libraries/:id/collections', LibraryController.middleware.bind(this), LibraryController.getCollectionsForLibrary.bind(this))
     this.router.get('/libraries/:id/playlists', LibraryController.middleware.bind(this), LibraryController.getUserPlaylistsForLibrary.bind(this))
     this.router.get('/libraries/:id/personalized', LibraryController.middleware.bind(this), LibraryController.getUserPersonalizedShelves.bind(this))
@@ -228,6 +233,11 @@ class ApiRouter {
     //
     this.router.get('/series/:id', SeriesController.middleware.bind(this), SeriesController.findOne.bind(this))
     this.router.patch('/series/:id', SeriesController.middleware.bind(this), SeriesController.update.bind(this))
+    this.router.get('/series/:id/order', SeriesController.middleware.bind(this), SeriesController.getOrder.bind(this))
+    this.router.patch('/series/:id/order', SeriesController.middleware.bind(this), SeriesController.reorderOrder.bind(this))
+    this.router.post('/series/:id/order', SeriesController.middleware.bind(this), SeriesController.reorderOrder.bind(this))
+    this.router.patch('/series/:id/reorder', SeriesController.middleware.bind(this), SeriesController.reorderOrder.bind(this))
+    this.router.post('/series/:id/reorder', SeriesController.middleware.bind(this), SeriesController.reorderOrder.bind(this))
 
     //
     // Playback Session Routes

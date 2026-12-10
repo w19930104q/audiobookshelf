@@ -6,6 +6,7 @@ const Database = require('../Database')
 const RssFeedManager = require('../managers/RssFeedManager')
 
 const libraryItemsBookFilters = require('../utils/queries/libraryItemsBookFilters')
+const seriesOrder = require('../utils/seriesOrder')
 
 /**
  * @typedef RequestUserObject
@@ -84,6 +85,53 @@ class SeriesController {
       SocketAuthority.emitter('series_updated', req.series.toOldJSON())
     }
     res.json(req.series.toOldJSON())
+  }
+
+  /**
+   * GET /api/series/:id/order
+   * Returns the persisted manual order and the books in that order.
+   *
+   * @param {SeriesControllerRequest} req
+   * @param {Response} res
+   */
+  async getOrder(req, res) {
+    try {
+      const order = await seriesOrder.getSeriesOrder(req.series, req.user)
+      res.json(order)
+    } catch (error) {
+      Logger.error('[SeriesController] Failed to get series order', error)
+      res.status(500).send('Failed to get series order')
+    }
+  }
+
+  /**
+   * PATCH /api/series/:id/order
+   * Saves a complete drag order or rebases a drag onto the latest concurrent order.
+   *
+   * @param {SeriesControllerRequest} req
+   * @param {Response} res
+   */
+  async reorderOrder(req, res) {
+    try {
+      const order = await seriesOrder.reorderSeriesBooks({
+        series: req.series,
+        body: req.body || {},
+        user: req.user
+      })
+      res.json(order)
+    } catch (error) {
+      if (error instanceof seriesOrder.SeriesOrderConflictError) {
+        return res.status(409).json({
+          error: error.message,
+          current: error.currentOrder
+        })
+      }
+      if (error instanceof seriesOrder.SeriesOrderValidationError) {
+        return res.status(400).send(error.message)
+      }
+      Logger.error('[SeriesController] Failed to update series order', error)
+      res.status(500).send('Failed to update series order')
+    }
   }
 
   /**

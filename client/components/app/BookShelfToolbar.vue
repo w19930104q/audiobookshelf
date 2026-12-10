@@ -46,6 +46,11 @@
         </div>
         <div class="grow" />
 
+        <!-- Manual series order -->
+        <ui-tooltip v-if="userCanUpdate && !isBatchSelecting" :text="$strings.LabelSeriesManualOrder" direction="top">
+          <ui-icon-btn icon="drag_indicator" class="mx-0.5" :size="7" icon-font-size="1.25rem" bg-color="bg-primary" outlined @click="showSeriesOrderModal = true" />
+        </ui-tooltip>
+
         <!-- RSS feed -->
         <ui-tooltip v-if="seriesRssFeed" :text="$strings.LabelOpenRSSFeed" direction="top">
           <ui-icon-btn icon="rss_feed" class="mx-0.5" :size="7" icon-font-size="1.2rem" bg-color="bg-success" outlined @click="showOpenSeriesRSSFeed" />
@@ -99,6 +104,13 @@
         <ui-context-menu-dropdown v-if="contextMenuItems.length" :items="contextMenuItems" :menu-width="110" class="ml-2" @action="contextMenuAction" />
       </template>
     </div>
+
+    <modals-series-order-modal
+      v-if="selectedSeries && seriesId"
+      v-model="showSeriesOrderModal"
+      :series-id="seriesId"
+      :series-name="seriesName"
+    />
   </div>
 </template>
 
@@ -120,7 +132,8 @@ export default {
       totalEntities: 0,
       processingSeries: false,
       processingIssues: false,
-      processingAuthors: false
+      processingAuthors: false,
+      showSeriesOrderModal: false
     }
   },
   computed: {

@@ -200,9 +200,12 @@ module.exports = {
 
       // TODO: Sort books by sequence in query
       s.bookSeries.sort((a, b) => {
+        const aManual = a.manualOrder == null ? Number.MAX_SAFE_INTEGER : a.manualOrder
+        const bManual = b.manualOrder == null ? Number.MAX_SAFE_INTEGER : b.manualOrder
+        if (aManual !== bManual) return aManual - bManual
         if (!a.sequence) return 1
         if (!b.sequence) return -1
-        return a.sequence.localeCompare(b.sequence, undefined, {
+        return String(a.sequence).localeCompare(String(b.sequence), undefined, {
           numeric: true,
           sensitivity: 'base'
         })

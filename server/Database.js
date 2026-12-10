@@ -857,6 +857,7 @@ WHERE EXISTS (
     await this.addTriggerIfNotExists('podcasts', 'title', 'id', 'libraryItems', 'title', 'mediaId')
     await this.addTriggerIfNotExists('podcasts', 'titleIgnorePrefix', 'id', 'libraryItems', 'titleIgnorePrefix', 'mediaId')
     await this.addAuthorNamesTriggersIfNotExist()
+    await this.addSeriesOrderTriggerIfNotExists()
   }
 
   async addTriggerIfNotExists(sourceTable, sourceColumn, sourceIdColumn, targetTable, targetColumn, targetIdColumn) {
@@ -947,6 +948,34 @@ WHERE EXISTS (
     await addBookAuthorsTriggerIfNotExists('insert')
     await addBookAuthorsTriggerIfNotExists('delete')
     await addAuthorsUpdateTriggerIfNotExists()
+  }
+
+  async addSeriesOrderTriggerIfNotExists() {
+    const triggerName = 'set_bookSeries_manualOrder_on_insert'
+    const [[{ count }]] = await this.sequelize.query(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='trigger' AND name='${triggerName}'`)
+    if (count > 0) return
+
+    Logger.info(`[Database] Adding trigger ${triggerName}`)
+    await this.sequelize.query(`
+      CREATE TRIGGER ${triggerName}
+        AFTER INSERT ON bookSeries
+        FOR EACH ROW
+        WHEN NEW.manualOrder IS NULL
+        BEGIN
+          UPDATE bookSeries
+            SET manualOrder = (
+              SELECT COALESCE(MAX(manualOrder), 0) + 1
+              FROM bookSeries
+              WHERE seriesId = NEW.seriesId AND manualOrder IS NOT NULL
+            )
+          WHERE id = NEW.id
+            AND EXISTS (
+              SELECT 1
+              FROM bookSeries
+              WHERE seriesId = NEW.seriesId AND manualOrder IS NOT NULL
+            );
+        END;
+    `)
   }
 
   convertToSnakeCase(str) {

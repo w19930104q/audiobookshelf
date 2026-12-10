@@ -27,9 +27,11 @@ module.exports = {
       allBookSeries.forEach((bookSeries) => {
         const abJson = libraryItem.toOldJSONMinified()
         abJson.sequence = bookSeries.bookSeries.sequence
+        abJson.manualOrder = bookSeries.bookSeries.manualOrder ?? null
         if (filterSeries) {
           const series = libraryItem.media.series.find((se) => se.id === filterSeries)
           abJson.filterSeriesSequence = series.bookSeries.sequence
+          abJson.filterSeriesManualOrder = series.bookSeries.manualOrder ?? null
         }
         if (!_series[bookSeries.id]) {
           _series[bookSeries.id] = {
@@ -56,7 +58,10 @@ module.exports = {
     }
 
     return seriesItems.map((series) => {
-      series.books = naturalSort(series.books).asc((li) => li.sequence)
+      series.books = naturalSort(series.books).by([
+        { asc: (li) => (li.manualOrder == null ? Number.MAX_SAFE_INTEGER : li.manualOrder) },
+        { asc: (li) => li.sequence || '' }
+      ])
       return series
     })
   },
@@ -112,7 +117,7 @@ module.exports = {
       include: {
         model: Database.bookModel,
         through: {
-          attributes: ['sequence']
+          attributes: ['sequence', 'manualOrder']
         },
         include: [
           {
@@ -127,7 +132,7 @@ module.exports = {
           {
             model: Database.seriesModel,
             through: {
-              attributes: ['sequence']
+              attributes: ['sequence', 'manualOrder']
             }
           }
         ]
@@ -164,6 +169,14 @@ module.exports = {
     const direction = payload.sortDesc ? 'desc' : 'asc'
     if (!payload.sortBy || payload.sortBy === 'sequence') {
       sortArray = [
+        {
+          // Manual order takes precedence over the metadata sequence.
+          [direction]: (li) => {
+            const series = li.media.series.find((se) => se.id === seriesId)
+            const manualOrder = series?.bookSeries?.manualOrder
+            return manualOrder == null ? Number.MAX_SAFE_INTEGER : manualOrder
+          }
+        },
         {
           [direction]: (li) => {
             const series = li.media.series.find((se) => se.id === seriesId)
@@ -226,7 +239,8 @@ module.exports = {
         json.media.metadata.series = {
           id: filteredSeries.id,
           name: filteredSeries.name,
-          sequence: filteredSeries.bookSeries.sequence
+          sequence: filteredSeries.bookSeries.sequence,
+          manualOrder: filteredSeries.bookSeries.manualOrder ?? null
         }
 
         if (li.collapsedSeries) {

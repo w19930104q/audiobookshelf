@@ -8,6 +8,7 @@ const libraryHelpers = require('../utils/libraryHelpers')
 const libraryItemsBookFilters = require('../utils/queries/libraryItemsBookFilters')
 const libraryItemFilters = require('../utils/queries/libraryItemFilters')
 const seriesFilters = require('../utils/queries/seriesFilters')
+const seriesOrder = require('../utils/seriesOrder')
 const fileUtils = require('../utils/fileUtils')
 const { createNewSortInstance } = require('../libs/fastSort')
 const naturalSort = createNewSortInstance({
@@ -808,6 +809,62 @@ class LibraryController {
     }
 
     res.json(seriesJson)
+  }
+
+  /**
+   * GET: /api/libraries/:id/series/:seriesId/order
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async getSeriesOrder(req, res) {
+    const series = await Database.seriesModel.findByPk(req.params.seriesId)
+    if (!series || series.libraryId !== req.library.id) return res.sendStatus(404)
+
+    try {
+      const order = await seriesOrder.getSeriesOrder(series, req.user)
+      res.json(order)
+    } catch (error) {
+      Logger.error('[LibraryController] Failed to get series order', error)
+      res.status(500).send('Failed to get series order')
+    }
+  }
+
+  /**
+   * PATCH: /api/libraries/:id/series/:seriesId/order
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async reorderSeriesOrder(req, res) {
+    if (!req.user.canUpdate) {
+      Logger.warn(`[LibraryController] User "${req.user.username}" attempted to reorder series without update permission`)
+      return res.sendStatus(403)
+    }
+
+    const series = await Database.seriesModel.findByPk(req.params.seriesId)
+    if (!series || series.libraryId !== req.library.id) return res.sendStatus(404)
+
+    try {
+      const order = await seriesOrder.reorderSeriesBooks({
+        series,
+        body: req.body || {},
+        user: req.user
+      })
+      res.json(order)
+    } catch (error) {
+      if (error instanceof seriesOrder.SeriesOrderConflictError) {
+        return res.status(409).json({
+          error: error.message,
+          current: error.currentOrder
+        })
+      }
+      if (error instanceof seriesOrder.SeriesOrderValidationError) {
+        return res.status(400).send(error.message)
+      }
+      Logger.error('[LibraryController] Failed to update series order', error)
+      res.status(500).send('Failed to update series order')
+    }
   }
 
   /**
